@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { REASON, applyMatches, classifyValue, inFolder, parseKeys, repairText, reportText, splitLines } from '../src/repair';
+import { fileStamp } from '../src/main';
+import { normalizeSettings } from '../src/settings';
 
 const K = ['parent', 'parents'];
 
@@ -48,6 +50,18 @@ describe('repairText', () => {
 		const t = '# No frontmatter\n[[A]]\n';
 		expect(repairText(t, K)).toEqual({ output: t, matches: [], skips: [] });
 	});
+	it('repairs frontmatter preceded by a UTF-8 BOM and preserves BOM and CRLF bytes', () => {
+		const input = '\uFEFF---\r\nparent: [[A]]\r\n---\r\nBody\r\n';
+		const r = repairText(input, K);
+		expect(r.matches).toHaveLength(1);
+		expect(r.matches[0]!.line).toBe(2);
+		expect(r.output).toBe('\uFEFF---\r\nparent: "[[A]]"\r\n---\r\nBody\r\n');
+	});
+	it('handles empty text and empty key list safely', () => {
+		expect(repairText('', K)).toEqual({ output: '', matches: [], skips: [] });
+		expect(repairText('---\nparent: [[A]]\n---\n', [])).toEqual({ output: '---\nparent: [[A]]\n---\n', matches: [], skips: [] });
+		expect(repairText(null as unknown as string, K)).toEqual({ output: '', matches: [], skips: [] });
+	});
 });
 
 describe('helpers', () => {
@@ -75,11 +89,24 @@ describe('helpers', () => {
 	it('rejects a match whose line changed', () => {
 		expect(() => applyMatches('---\nparent: [[B]]\n---\n', [{ line: 2, key: 'parent', old: 'parent: [[A]]', new: 'parent: "[[A]]"' }])).toThrow('changed after preview');
 	});
-	it('tests folder membership', () => {
+	it('tests folder membership including Windows backslashes and exact folder match', () => {
 		expect(inFolder('A/b.md', 'A')).toBe(true);
+		expect(inFolder('A', 'A')).toBe(true);
+		expect(inFolder('A\\Sub\\b.md', 'A\\Sub\\')).toBe(true);
 		expect(inFolder('AB/b.md', 'A')).toBe(false);
 		expect(inFolder('b.md', '')).toBe(true);
 		expect(inFolder('A/b.md', '/A/')).toBe(true);
+	});
+	it('rejects non-integer or out-of-range match line numbers in applyMatches', () => {
+		expect(() => applyMatches('---\nparent: [[A]]\n---\n', [{ line: Number.NaN, key: 'parent', old: 'parent: [[A]]', new: 'parent: "[[A]]"' }])).toThrow('changed after preview');
+		expect(() => applyMatches('---\nparent: [[A]]\n---\n', [{ line: 0, key: 'parent', old: 'parent: [[A]]', new: 'parent: "[[A]]"' }])).toThrow('changed after preview');
+	});
+	it('handles non-string parseKeys, invalid Date in fileStamp, and Windows paths in normalizeSettings', () => {
+		expect(parseKeys(null as unknown as string)).toEqual([]);
+		expect(fileStamp(new Date(Number.NaN))).toMatch(/^\d{4}-\d{2}-\d{2} \d{6}$/);
+		const s = normalizeSettings({ folder: 'Notes\\Projects', restoreFolder: 'Backups\\FLR' });
+		expect(s.folder).toBe('Notes/Projects');
+		expect(s.restoreFolder).toBe('Backups/FLR');
 	});
 	it('writes a report with matches, skips and writes', () => {
 		const text = reportText('Notes', ['parent'], [{ path: 'Notes/a.md', matches: [{ line: 2, key: 'parent', old: 'parent: [[A]]', new: 'parent: "[[A]]"' }], skips: [{ line: 0, key: '', reason: REASON.noClose }] }], [{ path: 'Notes/a.md', status: 'written', restore: 'R/a.md.bak' }], '2026-10-13 101500');

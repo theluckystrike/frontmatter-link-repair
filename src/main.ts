@@ -45,8 +45,9 @@ export interface ApplyResult {
 
 /** "2026-10-13 101500" in local time, for restore and report names. */
 export function fileStamp(d: Date): string {
+	const safe = d instanceof Date && !Number.isNaN(d.getTime()) ? d : new Date();
 	const p = (n: number) => String(n).padStart(2, '0');
-	return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+	return `${safe.getFullYear()}-${p(safe.getMonth() + 1)}-${p(safe.getDate())} ${p(safe.getHours())}${p(safe.getMinutes())}${p(safe.getSeconds())}`;
 }
 
 class StaleError extends Error {}
@@ -60,12 +61,15 @@ export default class FrontmatterLinkRepairPlugin extends Plugin {
 	/** Clock for file names. Tests replace it. */
 	now: () => Date = () => new Date();
 	private busy = false;
+	private unloaded = false;
 	private settingTab: FrontmatterLinkRepairSettingTab | null = null;
 
 	async onload(): Promise<void> {
+		this.unloaded = false;
 		// First: "What's new" reads its state before the settings load (packages/hello). It does not wait.
 		setupHello(this, WHATS_NEW);
 		await this.loadSettings();
+		if (this.unloaded) return;
 		// No request here: a request needs a GitHub sign in first (Settings, Pro, Sign in with GitHub).
 		const pro = createGitHubSponsors(this.app, this.manifest.id, SPONSORS, this);
 		pro.init();
@@ -76,12 +80,19 @@ export default class FrontmatterLinkRepairPlugin extends Plugin {
 		this.register(pro.onChange(() => this.settingTab?.update()));
 		this.addCommand({ id: 'preview-repair', name: 'Preview the link repair', callback: () => void this.openPreview() });
 		this.app.workspace.onLayoutReady(() => {
+			if (this.unloaded) return;
 			void pro.refresh();
-			this.registerInterval(window.setInterval(() => void pro.refresh(), PRO_TICK_MS));
+			this.registerInterval(window.setInterval(() => {
+				if (!this.unloaded) void pro.refresh();
+			}, PRO_TICK_MS));
 		});
 	}
 
 	onunload(): void {
+		this.unloaded = true;
+		this.busy = false;
+		this.settingTab = null;
+		this.pro = null;
 		resetPro();
 	}
 
@@ -101,7 +112,8 @@ export default class FrontmatterLinkRepairPlugin extends Plugin {
 
 	/** Reads each Markdown note in the folder and finds the matches. Writes nothing. */
 	async prepare(folder: string, keysText: string): Promise<RepairPlan> {
-		const clean = folder.trim() === '/' ? '' : normalizePath(folder.trim() || '/').replace(/^\/+|\/+$/g, '');
+		const normalizedInput = typeof folder === 'string' ? folder.trim().replace(/\\/g, '/') : '';
+		const clean = normalizedInput === '/' || normalizedInput === '' ? '' : normalizePath(normalizedInput).replace(/^\/+|\/+$/g, '');
 		if (clean !== '' && !(this.app.vault.getAbstractFileByPath(clean) instanceof TFolder)) throw new Error(`No folder with the path "${clean}" in this vault.`);
 		const keys = parseKeys(keysText);
 		if (keys.length === 0) throw new Error('Type one or more keys, separated by commas.');

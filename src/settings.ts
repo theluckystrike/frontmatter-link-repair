@@ -48,9 +48,10 @@ export function normalizeSettings(saved: unknown): FrontmatterLinkRepairSettings
 			presets.push({ name, folder: str(r.folder, ''), keys: str(r.keys, DEFAULT_SETTINGS.keys) });
 		}
 	}
-	const restore = str(s.restoreFolder, DEFAULT_SETTINGS.restoreFolder).trim();
+	const restore = str(s.restoreFolder, DEFAULT_SETTINGS.restoreFolder).trim().replace(/\\/g, '/');
+	const folder = str(s.folder, DEFAULT_SETTINGS.folder).replace(/\\/g, '/');
 	return {
-		folder: str(s.folder, DEFAULT_SETTINGS.folder),
+		folder,
 		keys: str(s.keys, DEFAULT_SETTINGS.keys),
 		restoreFolder: restore.replace(/^\/+|\/+$/g, '') === '' ? DEFAULT_SETTINGS.restoreFolder : restore,
 		presets,

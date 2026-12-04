@@ -63,6 +63,7 @@ export function splitLines(text: string): Line[] {
 
 /** Splits a comma separated key list, trims each key and drops empty and repeated keys. */
 export function parseKeys(text: string): string[] {
+	if (typeof text !== 'string') return [];
 	const seen = new Set<string>();
 	for (const raw of text.split(',')) {
 		const k = raw.trim();
@@ -106,8 +107,12 @@ function quoteLine(text: string, token: string, from: number): string {
  * A key that is not in keys is never changed. The body after the closing delimiter is never read for links.
  */
 export function repairText(text: string, keys: string[]): RepairResult {
+	if (typeof text !== 'string' || text.length === 0) return { output: '', matches: [], skips: [] };
 	const result: RepairResult = { output: text, matches: [], skips: [] };
-	const lines = splitLines(text);
+	if (!Array.isArray(keys) || keys.length === 0) return result;
+	const hasBom = text.startsWith('\uFEFF');
+	const scanText = hasBom ? text.slice(1) : text;
+	const lines = splitLines(scanText);
 	if (lines.length < 2 || !DELIM.test(lines[0]!.text) || lines[0]!.eol === '') return result;
 	let close = -1;
 	for (let i = 1; i < lines.length; i++) {
@@ -226,6 +231,7 @@ export function applyMatches(text: string, matches: readonly RepairMatch[]): str
 	if (matches.length === 0) return text;
 	const lines = splitLines(text);
 	for (const m of matches) {
+		if (!Number.isInteger(m.line) || m.line < 1) throw new Error(`Line ${m.line} changed after preview`);
 		const l = lines[m.line - 1];
 		if (!l || l.text !== m.old) throw new Error(`Line ${m.line} changed after preview`);
 		l.text = m.new;
@@ -240,8 +246,10 @@ export function matchId(path: string, m: RepairMatch): string {
 
 /** True when path is the folder itself or inside it. '' = the vault root. */
 export function inFolder(path: string, folder: string): boolean {
-	const f = folder.replace(/^\/+|\/+$/g, '');
-	return f === '' || path.startsWith(`${f}/`);
+	if (typeof path !== 'string' || typeof folder !== 'string') return false;
+	const p = path.replace(/\\/g, '/').replace(/^\/+/, '');
+	const f = folder.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+	return f === '' || p === f || p.startsWith(`${f}/`);
 }
 
 export interface FileReport {

@@ -40,6 +40,8 @@ export class RepairModal extends Modal {
 		this.serial++;
 		this.offPro?.();
 		this.offPro = null;
+		this.previewEl = null;
+		this.resultEl = null;
 		this.contentEl.empty();
 	}
 
@@ -224,7 +226,7 @@ export class RepairModal extends Modal {
 			if (this.isOpen) this.showResult(result);
 			return result;
 		} catch (e) {
-			this.resultEl?.setText(e instanceof Error ? e.message : String(e));
+			if (this.isOpen) this.resultEl?.setText(e instanceof Error ? e.message : String(e));
 			return null;
 		}
 	}
